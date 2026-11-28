@@ -252,11 +252,26 @@ export function Dashboard() {
       root.style.setProperty('--brand-secondary', company?.secondaryColor || '#f7b500');
       root.style.setProperty('--brand-accent', company?.accentColor || '#d7263d');
     };
-    const loadCompanyTheme = () => companyApi.get().then(applyCompanyTheme).catch(() => undefined);
+    const loadCompanyTheme = () => {
+      if (initialSetupMode) {
+        setCompanyLogo('');
+        const root = document.documentElement;
+        root.dataset.theme = 'light';
+        root.style.setProperty('--ui-font-scale', '1');
+        root.style.setProperty('--ui-icon-scale', '1');
+        root.style.setProperty('--ui-control-scale', '1');
+        root.style.setProperty('--brand-primary', '#0b9438');
+        root.style.setProperty('--brand-primary-dark', '#147536');
+        root.style.setProperty('--brand-secondary', '#f7b500');
+        root.style.setProperty('--brand-accent', '#d7263d');
+        return;
+      }
+      return companyApi.get().then(applyCompanyTheme).catch(() => undefined);
+    };
     void loadCompanyTheme();
     window.addEventListener('yenkasa-branding-changed', loadCompanyTheme);
     return () => window.removeEventListener('yenkasa-branding-changed', loadCompanyTheme);
-  }, []);
+  }, [initialSetupMode]);
   useEffect(() => {
     const sync = () => {
       try {
@@ -656,7 +671,12 @@ export function Dashboard() {
             }}
           />
         ) : canRenderSetup ? (
-          <SetupPage page={active} onNavigate={setActive} />
+          <SetupPage
+            page={active}
+            onNavigate={setActive}
+            freshSetup={initialSetupMode}
+            onSetupSaved={() => setInitialSetupMode(false)}
+          />
         ) : setupItems.some(([, label]) => label === active) && (branchSession || !setupUnlocked) ? (
           <section className="placeholder-page" role="alert">
             <div className="placeholder-icon"><LockKeyhole /></div>
@@ -920,17 +940,21 @@ function Activity({
 function SetupPage({
   page,
   onNavigate,
+  freshSetup = false,
+  onSetupSaved,
 }: {
   page: string;
   onNavigate: (page: string) => void;
+  freshSetup?: boolean;
+  onSetupSaved?: () => void;
 }) {
-  if (page === 'Business Information') return <ValidatedBusinessInfoPage />;
-  if (page === 'Business Branding') return <ConnectedBranding />;
+  if (page === 'Business Information') return <ValidatedBusinessInfoPage freshSetup={freshSetup} />;
+  if (page === 'Business Branding') return <ConnectedBranding freshSetup={freshSetup} />;
   if (page === 'Users & Roles') return <StaffAccountsPage />;
   if (page === 'Staff Accounts') return <StaffAccountsPage />;
   if (page === 'Device Activation') return <ConnectedDeviceActivationPage />;
   if (page === 'Owner Account')
-    return <ConnectedOwnerAccountPage onNavigate={onNavigate} />;
+    return <ConnectedOwnerAccountPage onNavigate={onNavigate} freshSetup={freshSetup} onSetupSaved={onSetupSaved} />;
   if (page === 'Branches') return <ConnectedBranchesPage />;
   if (page === 'Branch Login')
     return <BranchLoginPage onAuthenticated={() => undefined} />;

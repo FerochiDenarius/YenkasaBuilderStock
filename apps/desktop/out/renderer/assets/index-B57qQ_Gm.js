@@ -8474,15 +8474,51 @@ const fallback$1 = {
     }
   }
 };
-function ConnectedBranding() {
+const freshBrandingFallback = {
+  ...fallback$1,
+  registeredName: "",
+  tradingName: "",
+  category: "",
+  email: "",
+  phone: "",
+  address: "",
+  tagline: "",
+  logoRef: "",
+  documentTemplates: {
+    ...fallback$1.documentTemplates,
+    content: {
+      ...fallback$1.documentTemplates.content,
+      companyName: "",
+      branchName: "",
+      companyPhone: "",
+      companyEmail: "",
+      invoiceNumber: "",
+      date: "",
+      dueDate: "",
+      billToName: "",
+      billToAddress: "",
+      billToPhone: "",
+      notes: "",
+      items: [],
+      discountPercent: "0",
+      vatPercent: "0",
+      amountPaid: "0"
+    }
+  }
+};
+function ConnectedBranding({ freshSetup = false }) {
   const fileInputRef = reactExports.useRef(null);
-  const [value, setValue] = reactExports.useState(fallback$1);
+  const [value, setValue] = reactExports.useState(freshSetup ? freshBrandingFallback : fallback$1);
   const [status, setStatus] = reactExports.useState("");
   const [error, setError] = reactExports.useState("");
   const [saving, setSaving] = reactExports.useState(false);
   const [previewTab, setPreviewTab] = reactExports.useState("Application");
   const [brandSection, setBrandSection] = reactExports.useState("Brand Identity");
   reactExports.useEffect(() => {
+    if (freshSetup) {
+      setValue(freshBrandingFallback);
+      return;
+    }
     companyApi.get().then((data) => {
       if (data) {
         const loaded = {
@@ -8509,7 +8545,7 @@ function ConnectedBranding() {
         reason instanceof Error ? reason.message : "Unable to load branding."
       )
     );
-  }, []);
+  }, [freshSetup]);
   reactExports.useEffect(() => {
     const root = document.documentElement;
     if (!value.useBrandColours) {
@@ -8671,7 +8707,7 @@ function ConnectedBranding() {
     }
   };
   const reset = () => {
-    setValue(fallback$1);
+    setValue(freshSetup ? freshBrandingFallback : fallback$1);
     setStatus("Reset to default values; save to persist the reset.");
     setError("");
   };
@@ -9916,6 +9952,12 @@ const initial = {
   showLogoInvoices: true,
   useBrandColours: true
 };
+const freshSetupInitial = {
+  ...initial,
+  country: "",
+  currency: "",
+  timezone: ""
+};
 const categories = [
   "Building Materials",
   "Construction",
@@ -9934,15 +9976,23 @@ const timezones = [
   "Africa/Lagos (GMT+01:00)",
   "UTC (GMT+00:00)"
 ];
-function BusinessInfoPage$1() {
-  const [value, setValue] = reactExports.useState(initial);
-  const [savedValue, setSavedValue] = reactExports.useState(initial);
+function BusinessInfoPage$1({
+  freshSetup = false
+}) {
+  const [value, setValue] = reactExports.useState(freshSetup ? freshSetupInitial : initial);
+  const [savedValue, setSavedValue] = reactExports.useState(freshSetup ? freshSetupInitial : initial);
   const [loading, setLoading] = reactExports.useState(true);
   const [saving, setSaving] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState("");
   const [error, setError] = reactExports.useState("");
   const [fieldErrors, setFieldErrors] = reactExports.useState({});
   reactExports.useEffect(() => {
+    if (freshSetup) {
+      setValue(freshSetupInitial);
+      setSavedValue(freshSetupInitial);
+      setLoading(false);
+      return;
+    }
     companyApi.get().then((data) => {
       if (data) {
         setValue({ ...initial, ...data });
@@ -9953,7 +10003,7 @@ function BusinessInfoPage$1() {
         reason instanceof Error ? reason.message : "Unable to load company information."
       )
     ).finally(() => setLoading(false));
-  }, []);
+  }, [freshSetup]);
   const update = (key, next) => {
     setValue((current) => ({ ...current, [key]: next }));
     setMessage("");
@@ -10277,10 +10327,36 @@ const fallback = {
   email: "bright@yenkasa.xyz",
   identificationType: "Ghana Card",
   idNumber: "GHA-123456789-0",
-  dateOfBirth: "12 Jan 1989",
+  dateOfBirth: "1989-01-12",
   gender: "Male",
   photoRef: ""
 };
+const freshSetupFallback = {
+  fullName: "",
+  role: "",
+  phone: "",
+  email: "",
+  identificationType: "",
+  idNumber: "",
+  dateOfBirth: "",
+  gender: "",
+  photoRef: ""
+};
+function normalizeDateForInput(value) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const timestamp = Date.parse(value);
+  return Number.isNaN(timestamp) ? "" : new Date(timestamp).toISOString().slice(0, 10);
+}
+function formatDateForDisplay(value) {
+  const normalized = normalizeDateForInput(value);
+  if (!normalized) return "—";
+  return new Intl.DateTimeFormat("en-GH", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC"
+  }).format(/* @__PURE__ */ new Date(`${normalized}T00:00:00Z`));
+}
 const permissions = [
   "Manage company information",
   "Manage business branding",
@@ -10298,28 +10374,36 @@ const settingsItems = [
   ["System Settings", Settings]
 ];
 function OwnerAccountPage({
-  onNavigate
+  onNavigate,
+  freshSetup = false,
+  onSetupSaved
 }) {
   const photoInput = reactExports.useRef(null);
-  const [value, setValue] = reactExports.useState(fallback);
-  const [savedValue, setSavedValue] = reactExports.useState(fallback);
+  const [value, setValue] = reactExports.useState(freshSetup ? freshSetupFallback : fallback);
+  const [savedValue, setSavedValue] = reactExports.useState(freshSetup ? freshSetupFallback : fallback);
   const [editing, setEditing] = reactExports.useState(false);
   const [section, setSection] = reactExports.useState("Profile Information");
   const [status, setStatus] = reactExports.useState("");
   const [error, setError] = reactExports.useState("");
   const [saving, setSaving] = reactExports.useState(false);
   reactExports.useEffect(() => {
+    if (freshSetup) {
+      setValue(freshSetupFallback);
+      setSavedValue(freshSetupFallback);
+      return;
+    }
     ownerApi.get().then((data) => {
       if (data) {
-        setValue(data);
-        setSavedValue(data);
+        const normalized = { ...data, dateOfBirth: normalizeDateForInput(data.dateOfBirth) };
+        setValue(normalized);
+        setSavedValue(normalized);
       }
     }).catch(
       (reason) => setError(
         reason instanceof Error ? reason.message : "Unable to load owner account."
       )
     );
-  }, []);
+  }, [freshSetup]);
   const update = (key, next) => {
     setValue((current) => ({ ...current, [key]: next }));
     setStatus("");
@@ -10358,6 +10442,7 @@ function OwnerAccountPage({
       setSavedValue(saved);
       setStatus("Saved owner account locally to SQLite");
       setEditing(false);
+      onSetupSaved?.();
     } catch (reason) {
       setStatus("");
       setError(
@@ -10552,7 +10637,8 @@ function OwnerAccountPage({
                     name: "dateOfBirth",
                     label: "Date of Birth",
                     value: value.dateOfBirth,
-                    onChange: (v2) => update("dateOfBirth", v2)
+                    onChange: (v2) => update("dateOfBirth", v2),
+                    inputType: "date"
                   }
                 ),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -10594,7 +10680,7 @@ function OwnerAccountPage({
                   Detail,
                   {
                     label: "Date of Birth",
-                    value: value.dateOfBirth
+                    value: formatDateForDisplay(value.dateOfBirth)
                   }
                 ),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -10690,7 +10776,8 @@ function OwnerField({
   value,
   onChange,
   select,
-  options
+  options,
+  inputType
 }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "reference-field", children: [
     label,
@@ -10709,6 +10796,7 @@ function OwnerField({
       {
         name,
         "data-testid": `owner-${name}`,
+        type: inputType ?? "text",
         value,
         onChange: (event) => onChange(event.target.value)
       }
@@ -17488,11 +17576,26 @@ function Dashboard() {
       root.style.setProperty("--brand-secondary", company?.secondaryColor || "#f7b500");
       root.style.setProperty("--brand-accent", company?.accentColor || "#d7263d");
     };
-    const loadCompanyTheme = () => companyApi.get().then(applyCompanyTheme).catch(() => void 0);
+    const loadCompanyTheme = () => {
+      if (initialSetupMode) {
+        setCompanyLogo("");
+        const root = document.documentElement;
+        root.dataset.theme = "light";
+        root.style.setProperty("--ui-font-scale", "1");
+        root.style.setProperty("--ui-icon-scale", "1");
+        root.style.setProperty("--ui-control-scale", "1");
+        root.style.setProperty("--brand-primary", "#0b9438");
+        root.style.setProperty("--brand-primary-dark", "#147536");
+        root.style.setProperty("--brand-secondary", "#f7b500");
+        root.style.setProperty("--brand-accent", "#d7263d");
+        return;
+      }
+      return companyApi.get().then(applyCompanyTheme).catch(() => void 0);
+    };
     void loadCompanyTheme();
     window.addEventListener("yenkasa-branding-changed", loadCompanyTheme);
     return () => window.removeEventListener("yenkasa-branding-changed", loadCompanyTheme);
-  }, []);
+  }, [initialSetupMode]);
   reactExports.useEffect(() => {
     const sync = () => {
       try {
@@ -17827,7 +17930,15 @@ function Dashboard() {
                 void installationApi.status().then(setInstallationStatus).catch(() => void 0);
               }
             }
-          ) : canRenderSetup ? /* @__PURE__ */ jsxRuntimeExports.jsx(SetupPage, { page: active, onNavigate: setActive }) : setupItems.some(([, label]) => label === active) && (branchSession || !setupUnlocked) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "placeholder-page", role: "alert", children: [
+          ) : canRenderSetup ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+            SetupPage,
+            {
+              page: active,
+              onNavigate: setActive,
+              freshSetup: initialSetupMode,
+              onSetupSaved: () => setInitialSetupMode(false)
+            }
+          ) : setupItems.some(([, label]) => label === active) && (branchSession || !setupUnlocked) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "placeholder-page", role: "alert", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "placeholder-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(LockKeyhole, {}) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "Owner login required" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Company Setup is locked after owner credentials are created. Sign in as the owner to continue." }),
@@ -18063,15 +18174,17 @@ function Activity({
 }
 function SetupPage({
   page,
-  onNavigate
+  onNavigate,
+  freshSetup = false,
+  onSetupSaved
 }) {
-  if (page === "Business Information") return /* @__PURE__ */ jsxRuntimeExports.jsx(BusinessInfoPage$1, {});
-  if (page === "Business Branding") return /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectedBranding, {});
+  if (page === "Business Information") return /* @__PURE__ */ jsxRuntimeExports.jsx(BusinessInfoPage$1, { freshSetup });
+  if (page === "Business Branding") return /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectedBranding, { freshSetup });
   if (page === "Users & Roles") return /* @__PURE__ */ jsxRuntimeExports.jsx(StaffAccountsPage, {});
   if (page === "Staff Accounts") return /* @__PURE__ */ jsxRuntimeExports.jsx(StaffAccountsPage, {});
   if (page === "Device Activation") return /* @__PURE__ */ jsxRuntimeExports.jsx(DeviceActivationPage, {});
   if (page === "Owner Account")
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(OwnerAccountPage, { onNavigate });
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(OwnerAccountPage, { onNavigate, freshSetup, onSetupSaved });
   if (page === "Branches") return /* @__PURE__ */ jsxRuntimeExports.jsx(BranchesPage$1, {});
   if (page === "Branch Login")
     return /* @__PURE__ */ jsxRuntimeExports.jsx(BranchLoginPage, { onAuthenticated: () => void 0 });

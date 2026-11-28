@@ -22,6 +22,12 @@ const initial: CompanyRegistration = {
   showLogoInvoices: true,
   useBrandColours: true,
 };
+const freshSetupInitial: CompanyRegistration = {
+  ...initial,
+  country: '',
+  currency: '',
+  timezone: '',
+};
 const categories = [
   'Building Materials',
   'Construction',
@@ -55,15 +61,25 @@ type FieldErrors = Partial<
   >
 >;
 
-export function BusinessInfoPage() {
-  const [value, setValue] = useState(initial);
-  const [savedValue, setSavedValue] = useState(initial);
+export function BusinessInfoPage({
+  freshSetup = false,
+}: {
+  freshSetup?: boolean;
+}) {
+  const [value, setValue] = useState(freshSetup ? freshSetupInitial : initial);
+  const [savedValue, setSavedValue] = useState(freshSetup ? freshSetupInitial : initial);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   useEffect(() => {
+    if (freshSetup) {
+      setValue(freshSetupInitial);
+      setSavedValue(freshSetupInitial);
+      setLoading(false);
+      return;
+    }
     companyApi
       .get()
       .then((data) => {
@@ -80,7 +96,7 @@ export function BusinessInfoPage() {
         ),
       )
       .finally(() => setLoading(false));
-  }, []);
+  }, [freshSetup]);
   const update = (key: keyof CompanyRegistration, next: string) => {
     setValue((current) => ({ ...current, [key]: next }));
     setMessage('');

@@ -42,10 +42,40 @@ const fallback: OwnerAccount = {
   email: 'bright@yenkasa.xyz',
   identificationType: 'Ghana Card',
   idNumber: 'GHA-123456789-0',
-  dateOfBirth: '12 Jan 1989',
+  dateOfBirth: '1989-01-12',
   gender: 'Male',
   photoRef: '',
 };
+const freshSetupFallback: OwnerAccount = {
+  fullName: '',
+  role: '',
+  phone: '',
+  email: '',
+  identificationType: '',
+  idNumber: '',
+  dateOfBirth: '',
+  gender: '',
+  photoRef: '',
+};
+
+function normalizeDateForInput(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const timestamp = Date.parse(value);
+  return Number.isNaN(timestamp)
+    ? ''
+    : new Date(timestamp).toISOString().slice(0, 10);
+}
+
+function formatDateForDisplay(value: string): string {
+  const normalized = normalizeDateForInput(value);
+  if (!normalized) return '—';
+  return new Intl.DateTimeFormat('en-GH', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${normalized}T00:00:00Z`));
+}
 const permissions = [
   'Manage company information',
   'Manage business branding',
@@ -65,24 +95,34 @@ const settingsItems: Array<[string, typeof Home]> = [
 
 export function OwnerAccountPage({
   onNavigate,
+  freshSetup = false,
+  onSetupSaved,
 }: {
   onNavigate?: (page: string) => void;
+  freshSetup?: boolean;
+  onSetupSaved?: () => void;
 }) {
   const photoInput = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(fallback);
-  const [savedValue, setSavedValue] = useState(fallback);
+  const [value, setValue] = useState(freshSetup ? freshSetupFallback : fallback);
+  const [savedValue, setSavedValue] = useState(freshSetup ? freshSetupFallback : fallback);
   const [editing, setEditing] = useState(false);
   const [section, setSection] = useState('Profile Information');
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => {
+    if (freshSetup) {
+      setValue(freshSetupFallback);
+      setSavedValue(freshSetupFallback);
+      return;
+    }
     ownerApi
       .get()
       .then((data) => {
         if (data) {
-          setValue(data);
-          setSavedValue(data);
+          const normalized = { ...data, dateOfBirth: normalizeDateForInput(data.dateOfBirth) };
+          setValue(normalized);
+          setSavedValue(normalized);
         }
       })
       .catch((reason) =>
@@ -92,7 +132,7 @@ export function OwnerAccountPage({
             : 'Unable to load owner account.',
         ),
       );
-  }, []);
+  }, [freshSetup]);
   const update = (key: keyof OwnerAccount, next: string) => {
     setValue((current) => ({ ...current, [key]: next }));
     setStatus('');
@@ -138,6 +178,7 @@ export function OwnerAccountPage({
       setSavedValue(saved);
       setStatus('Saved owner account locally to SQLite');
       setEditing(false);
+      onSetupSaved?.();
     } catch (reason) {
       setStatus('');
       setError(
@@ -329,6 +370,7 @@ export function OwnerAccountPage({
                           label="Date of Birth"
                           value={value.dateOfBirth}
                           onChange={(v) => update('dateOfBirth', v)}
+                          inputType="date"
                         />
                         <OwnerField
                           name="identificationType"
@@ -360,7 +402,7 @@ export function OwnerAccountPage({
                         <Detail label="Gender" value={value.gender} />
                         <Detail
                           label="Date of Birth"
-                          value={value.dateOfBirth}
+                          value={formatDateForDisplay(value.dateOfBirth)}
                         />
                         <Detail
                           label="ID Type"
@@ -462,6 +504,7 @@ function OwnerField({
   onChange,
   select,
   options,
+  inputType,
 }: {
   name: string;
   label: string;
@@ -470,6 +513,7 @@ function OwnerField({
   onChange: (value: string) => void;
   select?: boolean;
   options?: string[];
+  inputType?: 'text' | 'date';
 }) {
   return (
     <label className="reference-field">
@@ -490,6 +534,7 @@ function OwnerField({
         <input
           name={name}
           data-testid={`owner-${name}`}
+          type={inputType ?? 'text'}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />

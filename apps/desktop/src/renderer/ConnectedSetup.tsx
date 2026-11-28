@@ -101,6 +101,38 @@ const fallback: CompanyRegistration = {
     },
   },
 };
+const freshBrandingFallback: CompanyRegistration = {
+  ...fallback,
+  registeredName: '',
+  tradingName: '',
+  category: '',
+  email: '',
+  phone: '',
+  address: '',
+  tagline: '',
+  logoRef: '',
+  documentTemplates: {
+    ...fallback.documentTemplates,
+    content: {
+      ...fallback.documentTemplates.content,
+      companyName: '',
+      branchName: '',
+      companyPhone: '',
+      companyEmail: '',
+      invoiceNumber: '',
+      date: '',
+      dueDate: '',
+      billToName: '',
+      billToAddress: '',
+      billToPhone: '',
+      notes: '',
+      items: [],
+      discountPercent: '0',
+      vatPercent: '0',
+      amountPaid: '0',
+    },
+  },
+};
 
 export function ConnectedBusinessInfo() {
   const [value, setValue] = useState(fallback);
@@ -240,9 +272,9 @@ export function ConnectedBusinessInfo() {
   );
 }
 
-export function ConnectedBranding() {
+export function ConnectedBranding({ freshSetup = false }: { freshSetup?: boolean }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(fallback);
+  const [value, setValue] = useState(freshSetup ? freshBrandingFallback : fallback);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -251,6 +283,10 @@ export function ConnectedBranding() {
     'Brand Identity' | 'Document Templates' | 'Brand Preview'
   >('Brand Identity');
   useEffect(() => {
+    if (freshSetup) {
+      setValue(freshBrandingFallback);
+      return;
+    }
     companyApi
       .get()
       .then((data) => {
@@ -282,7 +318,7 @@ export function ConnectedBranding() {
           reason instanceof Error ? reason.message : 'Unable to load branding.',
         ),
       );
-  }, []);
+  }, [freshSetup]);
   useEffect(() => {
     const root = document.documentElement;
     if (!value.useBrandColours) {
@@ -455,7 +491,7 @@ export function ConnectedBranding() {
     }
   };
   const reset = () => {
-    setValue(fallback);
+    setValue(freshSetup ? freshBrandingFallback : fallback);
     setStatus('Reset to default values; save to persist the reset.');
     setError('');
   };
