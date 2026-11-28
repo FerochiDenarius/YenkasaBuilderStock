@@ -7,4 +7,6 @@ pytest==8.3.4
 httpx==0.28.1
 email-validator==2.2.0
 psycopg[binary]==3.2.3
--e ../../YenkasaTelemetrySDK
+# Keep the shared SDK available in clean CI checkouts until its standalone
+# repository remote is published for a versioned install.
+-e packages/yenkasa-telemetry-sdk

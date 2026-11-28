@@ -321,6 +321,13 @@ def test_unactivated_device_bypass_is_development_only_and_audited(monkeypatch):
 
 def test_production_always_enforces_device_activation_even_if_flag_is_false(monkeypatch):
     client = TestClient(app)
+    # Keep this test independent from earlier device-activation tests. The
+    # production rule intentionally rejects reusing one installation on a
+    # different branch, so the test must use its own stable installation ID.
+    monkeypatch.setattr(
+        'app.main.get_installation_id',
+        lambda _session: 'production-device-activation-test-installation',
+    )
     monkeypatch.setattr(settings, 'app_env', 'production')
     monkeypatch.setattr(settings, 'device_activation_required', False)
     branch = client.post('/api/branches', json={
