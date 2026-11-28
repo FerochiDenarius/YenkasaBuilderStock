@@ -13,6 +13,7 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
+  MessageSquare,
   Monitor,
   Package,
   Palette,
@@ -43,6 +44,7 @@ import { InventoryPage } from './InventoryPage';
 import { PurchasingPage } from './PurchasingPage';
 import { SyncSettingsPage } from './SyncSettingsPage';
 import { ReportsPage } from './ReportsPage';
+import { FeedbackPage } from './FeedbackPage';
 import { CustomersPage } from './CustomersPage';
 import { CloudDatabaseSetupPage } from './CloudDatabaseSetupPage';
 import { companyApi, installationApi, salesApi, type InstallationStatus } from './api';
@@ -106,6 +108,7 @@ const navItems: Array<[LucideIcon, string]> = [
   [Users, 'Customers'],
   [Boxes, 'Suppliers'],
   [Boxes, 'Reports'],
+  [MessageSquare, 'Feedback & Support'],
 ];
 const setupItems: Array<[LucideIcon, string]> = [
   [Cloud, 'Cloud Database'],
@@ -128,9 +131,10 @@ const roleNavigation: Record<string, string[]> = {
     'Customers',
     'Suppliers',
     'Reports',
+    'Feedback & Support',
   ],
-  SALES_OFFICER: ['Dashboard', 'Sales & Invoices', 'Inventory', 'Reports'],
-  CASHIER: ['Dashboard', 'Cashier & Payments', 'Customers', 'Reports'],
+  SALES_OFFICER: ['Dashboard', 'Sales & Invoices', 'Inventory', 'Reports', 'Feedback & Support'],
+  CASHIER: ['Dashboard', 'Cashier & Payments', 'Customers', 'Reports', 'Feedback & Support'],
   STOCK_MANAGER: [
     'Dashboard',
     'Inventory',
@@ -138,6 +142,7 @@ const roleNavigation: Record<string, string[]> = {
     'Purchasing',
     'Suppliers',
     'Reports',
+    'Feedback & Support',
   ],
   SALES_CASHIER: [
     'Dashboard',
@@ -145,6 +150,7 @@ const roleNavigation: Record<string, string[]> = {
     'Cashier & Payments',
     'Customers',
     'Inventory',
+    'Feedback & Support',
   ],
 };
 const protectedOperationalLabels = new Set([
@@ -153,6 +159,7 @@ const protectedOperationalLabels = new Set([
   'Dashboard Preferences',
   'Owner Login',
   'Sync Settings',
+  'Feedback & Support',
 ]);
 const navigationPermission: Record<string, string | undefined> = {
   'Sales & Invoices': 'sales',
@@ -610,6 +617,8 @@ export function Dashboard() {
           <CustomersPage session={branchSession} />
         ) : active === 'Reports' && branchSession && hasBranchAccess('Reports') ? (
           <ReportsPage session={branchSession} />
+        ) : active === 'Feedback & Support' && branchSession && hasBranchAccess('Feedback & Support') ? (
+          <FeedbackPage session={branchSession} />
         ) : active === 'Sync Settings' && branchSession && branchSession.role === 'BRANCH_MANAGER' ? (
           <SyncSettingsPage session={branchSession} />
         ) : protectedOperationalLabels.has(active) && !branchSession ? (

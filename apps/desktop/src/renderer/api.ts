@@ -184,6 +184,15 @@ export const deviceApi = {
     }),
 };
 
+export const feedbackApi = {
+  submit: (payload: { branchId: string; category: string; subject: string; description: string; severity: string; module: string }, session: AuthSession) =>
+    request<{ queued: boolean; sent: boolean; eventId: string; message: string }>('/api/feedback', {
+      method: 'POST',
+      headers: { 'X-User-Id': session.userId, 'X-Branch-Id': session.branchId },
+      body: JSON.stringify(payload),
+    }),
+};
+
 export const authApi = {
   login: (payload: {
     branchId: string;

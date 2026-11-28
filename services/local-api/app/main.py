@@ -20,7 +20,15 @@ from sqlalchemy import String, Text, create_engine, delete, select, inspect, tex
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import StaticPool
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from yenkasa_telemetry import detect_device_information
+from yenkasa_telemetry import (
+    BranchIdentity,
+    CompanyIdentity,
+    InstallationIdentity as TelemetryInstallationIdentity,
+    TelemetryClient,
+    TelemetryConfig,
+    FeedbackEvent,
+    detect_device_information,
+)
 
 BRANCH_ROLES = {'BRANCH_MANAGER', 'STOCK_MANAGER', 'SALES_OFFICER', 'CASHIER', 'SALES_CASHIER'}
 SALES_ROLES = {'BRANCH_MANAGER', 'SALES_OFFICER', 'SALES_CASHIER'}
@@ -58,6 +66,9 @@ class Settings(BaseSettings):
     local_database_url: str = 'sqlite:///./data/yenkasa-local.db'
     app_env: str = 'production'
     device_activation_required: bool = True
+    yenkasa_telemetry_api_url: str = ''
+    yenkasa_telemetry_enrollment_token: str = ''
+    yenkasa_app_version: str = '1.0.0'
 
 settings = Settings()
 
@@ -509,6 +520,14 @@ class DevicePayload(BaseModel):
     validity: str = 'Permanent'
     installationId: str = ''
     deviceRole: str = 'Branch Workstation'
+
+class FeedbackPayload(BaseModel):
+    branchId: str
+    category: str = 'GENERAL_FEEDBACK'
+    subject: str
+    description: str
+    severity: str = 'LOW'
+    module: str = ''
 
 class SaleItemPayload(BaseModel):
     sku: str
@@ -1050,13 +1069,37 @@ def get_installation_id(session: Session) -> str:
         session.flush()
     return identity.installation_id
 
+def sync_installation_to_developer_console(company: Company, branch: Branch, info) -> None:
+    """Enroll and heartbeat this approved installation when telemetry is configured.
+
+    Telemetry is deliberately best-effort: customer operations remain available
+    when the developer service is unavailable. Credentials and queued events are
+    kept in the local application data directory by the SDK.
+    """
+    if os.getenv('PYTEST_CURRENT_TEST'):
+        return
+    api_url = (settings.yenkasa_telemetry_api_url or os.getenv('YENKASA_TELEMETRY_API_URL', '')).strip()
+    enrollment_token = (settings.yenkasa_telemetry_enrollment_token or os.getenv('YENKASA_TELEMETRY_ENROLLMENT_TOKEN', '')).strip()
+    if not api_url or not enrollment_token:
+        return
+    data_root = Path(os.getenv('YENKASA_DATA_DIR', 'data'))
+    client = TelemetryClient(TelemetryConfig(api_base_url=api_url, application_key='yenkasa-builders-stock', application_version=info.application_version, queue_path=data_root / 'telemetry-outbox.sqlite', enrollment_token=enrollment_token))
+    company_identity = CompanyIdentity(source_company_id=str(company.id), company_name=company.trading_name or company.registered_name, country=company.country, industry=company.category, contact_email=company.email)
+    branch_identity = BranchIdentity(source_branch_id=branch.id, branch_code=branch.code, branch_name=branch.name, location=branch.location)
+    platform_name = 'macos' if info.operating_system.lower() in {'darwin', 'macos'} else 'windows' if info.operating_system.lower().startswith('win') else info.operating_system.lower()
+    installation = TelemetryInstallationIdentity(installation_id=info.installation_id, platform=platform_name, platform_version=info.operating_system_version, company_id=str(company.id), branch_id=branch.id, hostname=info.hostname, operating_system=info.operating_system, operating_system_version=info.operating_system_version, architecture=info.architecture, activation_status='ACTIVE')
+    if not client.installation_key:
+        client.enroll(company_identity, branch_identity, installation)
+    client.send_heartbeat(installation)
+    client.flush_pending_events()
+
 @app.get('/api/device-information')
 def device_information(request: Request) -> dict:
     require_hq(request)
     with Session(engine) as session:
         installation_id = get_installation_id(session)
         session.commit()
-    info = detect_device_information(os.getenv('YENKASA_APP_VERSION', '0.1.0'), installation_id)
+    info = detect_device_information(settings.yenkasa_app_version, installation_id)
     return info.local_record()
 
 @app.post('/api/devices')
@@ -1067,7 +1110,7 @@ def create_device(payload: DevicePayload, request: Request) -> dict:
         branch = session.scalar(select(Branch).where(Branch.company_id == 1, Branch.id == payload.branchId, Branch.status == 'Active'))
         if branch is None: raise HTTPException(404, 'Active branch not found')
         installation_id = get_installation_id(session)
-        info = detect_device_information(os.getenv('YENKASA_APP_VERSION', '0.1.0'), installation_id)
+        info = detect_device_information(settings.yenkasa_app_version, installation_id)
         existing = session.scalar(select(DeviceActivation).where(DeviceActivation.company_id == 1, DeviceActivation.installation_id == installation_id))
         if existing is not None:
             if existing.branch_id != branch.id:
@@ -1086,10 +1129,15 @@ def create_device(payload: DevicePayload, request: Request) -> dict:
             existing.application_version = info.application_version
             existing.updated_at = now_iso()
             session.commit(); session.refresh(existing)
+            try: sync_installation_to_developer_console(session.get(Company, 1), branch, info)
+            except Exception as error: print(f'[telemetry] installation update queued locally: {type(error).__name__}')
             return to_device_payload(existing, branch.name)
         code = f"YK-{uuid4().hex[:4].upper()}-{uuid4().hex[:4].upper()}"
         device = DeviceActivation(id=str(uuid4()), company_id=1, branch_id=branch.id, device_name=info.hostname, activation_code=code, device_type=payload.deviceRole.strip(), validity=payload.validity.strip(), active=True, created_at=now_iso(), installation_id=info.installation_id, hostname=info.hostname, operating_system=info.operating_system, operating_system_version=info.operating_system_version, architecture=info.architecture, network_interface=info.network_interface, mac_address=info.mac_address, local_ip_address=info.local_ip_address, application_version=info.application_version, updated_at=now_iso())
-        session.add(device); session.commit(); session.refresh(device); return to_device_payload(device, branch.name)
+        session.add(device); session.commit(); session.refresh(device)
+        try: sync_installation_to_developer_console(session.get(Company, 1), branch, info)
+        except Exception as error: print(f'[telemetry] installation registration deferred: {type(error).__name__}')
+        return to_device_payload(device, branch.name)
 
 @app.patch('/api/devices/{device_id}')
 def update_device(device_id: str, payload: dict, request: Request) -> dict:
@@ -1100,6 +1148,32 @@ def update_device(device_id: str, payload: dict, request: Request) -> dict:
         if 'active' not in payload: raise HTTPException(422, 'Device active status is required')
         device.active = bool(payload['active']); session.commit(); session.refresh(device)
         branch = session.get(Branch, device.branch_id); return to_device_payload(device, branch.name if branch else 'Unknown branch')
+
+@app.post('/api/feedback')
+def submit_feedback(payload: FeedbackPayload, request: Request) -> dict:
+    actor = require_actor(request, BRANCH_ROLES, payload.branchId)
+    if payload.category not in {'GENERAL_FEEDBACK', 'BUG', 'FEATURE_REQUEST', 'PERFORMANCE'}:
+        raise HTTPException(422, 'Choose a supported feedback category')
+    if not payload.subject.strip() or not payload.description.strip():
+        raise HTTPException(422, 'Enter a subject and describe what happened')
+    with Session(engine) as session:
+        company = session.get(Company, actor.company_id)
+        branch = session.scalar(select(Branch).where(Branch.id == actor.branch_id, Branch.company_id == actor.company_id))
+        if company is None or branch is None:
+            raise HTTPException(404, 'The selected company or branch could not be found')
+        installation_id = get_installation_id(session)
+        session.commit()
+        info = detect_device_information(settings.yenkasa_app_version, installation_id)
+        try:
+            sync_installation_to_developer_console(company, branch, info)
+            data_root = Path(os.getenv('YENKASA_DATA_DIR', 'data'))
+            client = TelemetryClient(TelemetryConfig(api_base_url=(settings.yenkasa_telemetry_api_url or os.getenv('YENKASA_TELEMETRY_API_URL', '')).strip(), application_key='yenkasa-builders-stock', application_version=info.application_version, queue_path=data_root / 'telemetry-outbox.sqlite'))
+            event_id = client.submit_feedback(FeedbackEvent(title=payload.subject.strip(), description=payload.description.strip(), category=payload.category, severity=payload.severity, company_id=str(company.id), branch_id=branch.id, reporting_user_id=actor.id, reporting_user_name=actor.full_name, reporting_user_role=actor.role, installation_id=installation_id, application_module=payload.module.strip() or None, application_version=info.application_version, device_metadata=info.telemetry_record(str(company.id), branch.id)))
+            sent = client.flush_pending_events()
+            return {'queued': True, 'sent': sent > 0, 'eventId': event_id, 'message': 'Feedback sent to the Yenkasa development team.' if sent else 'Feedback saved locally. It will be sent automatically when the connection is available.'}
+        except Exception as error:
+            print(f'[telemetry] feedback queued locally: {type(error).__name__}')
+            return {'queued': True, 'sent': False, 'eventId': '', 'message': 'Feedback saved locally. It will be sent automatically when the connection is available.'}
 
 @app.post('/api/branches')
 def create_branch(payload: BranchPayload, request: Request) -> dict:

@@ -7638,6 +7638,15 @@ const Menu = createLucideIcon("Menu", [
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
+const MessageSquare = createLucideIcon("MessageSquare", [
+  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }]
+]);
+/**
+ * @license lucide-react v0.468.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
 const Minus = createLucideIcon("Minus", [["path", { d: "M5 12h14", key: "1ays0h" }]]);
 /**
  * @license lucide-react v0.468.0 - ISC
@@ -7847,6 +7856,22 @@ const Save = createLucideIcon("Save", [
 const Search = createLucideIcon("Search", [
   ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }],
   ["path", { d: "m21 21-4.3-4.3", key: "1qie3q" }]
+]);
+/**
+ * @license lucide-react v0.468.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const Send = createLucideIcon("Send", [
+  [
+    "path",
+    {
+      d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z",
+      key: "1ffxy3"
+    }
+  ],
+  ["path", { d: "m21.854 2.147-10.94 10.939", key: "12cjpa" }]
 ]);
 /**
  * @license lucide-react v0.468.0 - ISC
@@ -8137,6 +8162,13 @@ const deviceApi = {
     method: "PATCH",
     headers: ownerHeaders(),
     body: JSON.stringify({ active })
+  })
+};
+const feedbackApi = {
+  submit: (payload, session) => request("/api/feedback", {
+    method: "POST",
+    headers: { "X-User-Id": session.userId, "X-Branch-Id": session.branchId },
+    body: JSON.stringify(payload)
   })
 };
 const authApi = {
@@ -16536,6 +16568,94 @@ function TransactionDetailsModal({ details, onClose, onPrint, onExport }) {
     ] })
   ] }) });
 }
+function FeedbackPage({ session }) {
+  const [form, setForm] = reactExports.useState({ category: "GENERAL_FEEDBACK", subject: "", description: "", severity: "LOW", module: "" });
+  const [message, setMessage] = reactExports.useState("");
+  const [error, setError] = reactExports.useState("");
+  const [saving, setSaving] = reactExports.useState(false);
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const submit = async () => {
+    setError("");
+    setMessage("");
+    if (!form.subject.trim() || !form.description.trim()) {
+      setError("Enter a subject and describe what happened before sending.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await feedbackApi.submit({ ...form, branchId: session.branchId }, session);
+      setMessage(result.message);
+      setForm((current) => ({ ...current, subject: "", description: "" }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "We could not save your feedback.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "page-content feedback-page", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-title", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "eyebrow", children: "Help & Support" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { children: "Feedback & Support" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Report bugs, request features or send feedback to the Yenkasa development team." })
+    ] }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "content-grid", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "card", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(MessageSquare, { size: 20 }),
+          " Submit Feedback"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "hint", children: "Your company, branch, account role, application version and device identity are attached automatically. Do not include passwords or payment information." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "form-grid", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+            "Category",
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: form.category, onChange: (e) => update("category", e.target.value), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "BUG", children: "Bug report" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "FEATURE_REQUEST", children: "Feature request" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "GENERAL_FEEDBACK", children: "General feedback" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "PERFORMANCE", children: "Performance issue" })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+            "Priority",
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: form.severity, onChange: (e) => update("severity", e.target.value), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "LOW", children: "Low" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "MEDIUM", children: "Medium" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "HIGH", children: "High" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "CRITICAL", children: "Critical" })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+            "Current module",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: form.module, onChange: (e) => update("module", e.target.value), placeholder: "e.g. Cashier & Payments" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+            "Subject",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: form.subject, onChange: (e) => update("subject", e.target.value), placeholder: "What do you need help with?" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "wide", children: [
+            "Description",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { value: form.description, onChange: (e) => update("description", e.target.value), placeholder: "Tell us what happened, what you expected and how we can reproduce it." })
+          ] })
+        ] }),
+        error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "form-error", children: error }),
+        message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "saved", children: message }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "primary-button", type: "button", disabled: saving, onClick: () => void submit(), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 16 }),
+          saving ? "Sending…" : "Send Feedback"
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "card", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "My Feedback" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "hint", children: "Pending submissions are safely held in the offline telemetry queue and will be synchronized when the connection returns." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "feedback-notice", children: [
+          "Offline-ready",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: "Your report is not lost if the internet is unavailable." })
+        ] })
+      ] })
+    ] })
+  ] });
+}
 const blank = { name: "", phone: "", email: "", address: "", customerType: "Retail", creditLimit: "0", active: true };
 const money = (value) => `GHS ${value.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`;
 function CustomersPage({ session }) {
@@ -17060,7 +17180,8 @@ const navItems = [
   [ClipboardList, "Purchasing"],
   [Users, "Customers"],
   [Boxes, "Suppliers"],
-  [Boxes, "Reports"]
+  [Boxes, "Reports"],
+  [MessageSquare, "Feedback & Support"]
 ];
 const setupItems = [
   [Cloud, "Cloud Database"],
@@ -17082,24 +17203,27 @@ const roleNavigation = {
     "Purchasing",
     "Customers",
     "Suppliers",
-    "Reports"
+    "Reports",
+    "Feedback & Support"
   ],
-  SALES_OFFICER: ["Dashboard", "Sales & Invoices", "Inventory", "Reports"],
-  CASHIER: ["Dashboard", "Cashier & Payments", "Customers", "Reports"],
+  SALES_OFFICER: ["Dashboard", "Sales & Invoices", "Inventory", "Reports", "Feedback & Support"],
+  CASHIER: ["Dashboard", "Cashier & Payments", "Customers", "Reports", "Feedback & Support"],
   STOCK_MANAGER: [
     "Dashboard",
     "Inventory",
     "Material Release",
     "Purchasing",
     "Suppliers",
-    "Reports"
+    "Reports",
+    "Feedback & Support"
   ],
   SALES_CASHIER: [
     "Dashboard",
     "Sales & Invoices",
     "Cashier & Payments",
     "Customers",
-    "Inventory"
+    "Inventory",
+    "Feedback & Support"
   ]
 };
 const protectedOperationalLabels = /* @__PURE__ */ new Set([
@@ -17107,7 +17231,8 @@ const protectedOperationalLabels = /* @__PURE__ */ new Set([
   "Staff Accounts",
   "Dashboard Preferences",
   "Owner Login",
-  "Sync Settings"
+  "Sync Settings",
+  "Feedback & Support"
 ]);
 const navigationPermission = {
   "Sales & Invoices": "sales",
@@ -17510,7 +17635,7 @@ function Dashboard() {
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "placeholder-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(LockKeyhole, {}) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "Access restricted" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Your Branch Manager has not assigned this module to your account." })
-          ] }) : active === "Sales & Invoices" && branchSession && hasBranchAccess("Sales & Invoices") ? /* @__PURE__ */ jsxRuntimeExports.jsx(SalesPage, { session: branchSession }) : active === "Cashier & Payments" && branchSession && hasBranchAccess("Cashier & Payments") ? /* @__PURE__ */ jsxRuntimeExports.jsx(CashierPage, { session: branchSession }) : active === "Inventory" && branchSession && hasBranchAccess("Inventory") ? /* @__PURE__ */ jsxRuntimeExports.jsx(InventoryPage, { session: branchSession }) : active === "Purchasing" && branchSession && hasBranchAccess("Purchasing") ? /* @__PURE__ */ jsxRuntimeExports.jsx(PurchasingPage, { session: branchSession }) : active === "Material Release" && branchSession && hasBranchAccess("Material Release") ? /* @__PURE__ */ jsxRuntimeExports.jsx(MaterialReleasePage, { session: branchSession }) : active === "Customers" && branchSession && hasBranchAccess("Customers") ? /* @__PURE__ */ jsxRuntimeExports.jsx(CustomersPage, { session: branchSession }) : active === "Reports" && branchSession && hasBranchAccess("Reports") ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReportsPage, { session: branchSession }) : active === "Sync Settings" && branchSession && branchSession.role === "BRANCH_MANAGER" ? /* @__PURE__ */ jsxRuntimeExports.jsx(SyncSettingsPage, { session: branchSession }) : protectedOperationalLabels.has(active) && !branchSession ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "placeholder-page", role: "alert", children: [
+          ] }) : active === "Sales & Invoices" && branchSession && hasBranchAccess("Sales & Invoices") ? /* @__PURE__ */ jsxRuntimeExports.jsx(SalesPage, { session: branchSession }) : active === "Cashier & Payments" && branchSession && hasBranchAccess("Cashier & Payments") ? /* @__PURE__ */ jsxRuntimeExports.jsx(CashierPage, { session: branchSession }) : active === "Inventory" && branchSession && hasBranchAccess("Inventory") ? /* @__PURE__ */ jsxRuntimeExports.jsx(InventoryPage, { session: branchSession }) : active === "Purchasing" && branchSession && hasBranchAccess("Purchasing") ? /* @__PURE__ */ jsxRuntimeExports.jsx(PurchasingPage, { session: branchSession }) : active === "Material Release" && branchSession && hasBranchAccess("Material Release") ? /* @__PURE__ */ jsxRuntimeExports.jsx(MaterialReleasePage, { session: branchSession }) : active === "Customers" && branchSession && hasBranchAccess("Customers") ? /* @__PURE__ */ jsxRuntimeExports.jsx(CustomersPage, { session: branchSession }) : active === "Reports" && branchSession && hasBranchAccess("Reports") ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReportsPage, { session: branchSession }) : active === "Feedback & Support" && branchSession && hasBranchAccess("Feedback & Support") ? /* @__PURE__ */ jsxRuntimeExports.jsx(FeedbackPage, { session: branchSession }) : active === "Sync Settings" && branchSession && branchSession.role === "BRANCH_MANAGER" ? /* @__PURE__ */ jsxRuntimeExports.jsx(SyncSettingsPage, { session: branchSession }) : protectedOperationalLabels.has(active) && !branchSession ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "placeholder-page", role: "alert", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "placeholder-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(LockKeyhole, {}) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "Branch login required" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Sign in to an authorized branch account before opening branch operations." }),
