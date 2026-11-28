@@ -27,6 +27,8 @@ from yenkasa_telemetry import (
     TelemetryClient,
     TelemetryConfig,
     FeedbackEvent,
+    FeedbackMessage,
+    FeedbackAttachment,
     detect_device_information,
 )
 
@@ -528,6 +530,14 @@ class FeedbackPayload(BaseModel):
     description: str
     severity: str = 'LOW'
     module: str = ''
+    attachmentName: str = ''
+    attachmentType: str = ''
+    attachmentData: str = ''
+
+class FeedbackReplyPayload(BaseModel):
+    branchId: str
+    reportId: str
+    message: str
 
 class SaleItemPayload(BaseModel):
     sku: str
@@ -1149,10 +1159,38 @@ def update_device(device_id: str, payload: dict, request: Request) -> dict:
         device.active = bool(payload['active']); session.commit(); session.refresh(device)
         branch = session.get(Branch, device.branch_id); return to_device_payload(device, branch.name if branch else 'Unknown branch')
 
+def telemetry_feedback_client(info) -> TelemetryClient:
+    data_root = Path(os.getenv('YENKASA_DATA_DIR', 'data'))
+    return TelemetryClient(TelemetryConfig(api_base_url=(settings.yenkasa_telemetry_api_url or os.getenv('YENKASA_TELEMETRY_API_URL', '')).strip(), application_key='yenkasa-builders-stock', application_version=info.application_version, queue_path=data_root / 'telemetry-outbox.sqlite'))
+
+@app.get('/api/feedback')
+def list_feedback(request: Request) -> dict:
+    actor = require_actor(request, BRANCH_ROLES, request.headers.get('X-Branch-Id', ''))
+    with Session(engine) as session:
+        info = detect_device_information(settings.yenkasa_app_version, get_installation_id(session))
+    try:
+        return telemetry_feedback_client(info).fetch_feedback(actor.id)
+    except Exception:
+        return {'reports': [], 'stale': True, 'message': 'Feedback history is temporarily unavailable.'}
+
+@app.post('/api/feedback/reply')
+def reply_to_feedback(payload: FeedbackReplyPayload, request: Request) -> dict:
+    actor = require_actor(request, BRANCH_ROLES, payload.branchId)
+    if not payload.message.strip(): raise HTTPException(422, 'Enter a message before sending')
+    with Session(engine) as session:
+        info = detect_device_information(settings.yenkasa_app_version, get_installation_id(session))
+    try:
+        client = telemetry_feedback_client(info)
+        event_id = client.reply_to_feedback(FeedbackMessage(report_id=payload.reportId, message=payload.message.strip(), author_id=actor.id, author_name=actor.full_name))
+        sent = client.flush_pending_events()
+        return {'queued': True, 'sent': sent > 0, 'eventId': event_id, 'message': 'Your reply was sent.' if sent else 'Your reply was saved and will be sent when the connection returns.'}
+    except Exception:
+        return {'queued': True, 'sent': False, 'eventId': '', 'message': 'Your reply was saved and will be sent when the connection returns.'}
+
 @app.post('/api/feedback')
 def submit_feedback(payload: FeedbackPayload, request: Request) -> dict:
     actor = require_actor(request, BRANCH_ROLES, payload.branchId)
-    if payload.category not in {'GENERAL_FEEDBACK', 'BUG', 'FEATURE_REQUEST', 'PERFORMANCE'}:
+    if payload.category not in {'GENERAL_FEEDBACK', 'BUG', 'FEATURE_REQUEST', 'PERFORMANCE', 'SYSTEM_ERROR'}:
         raise HTTPException(422, 'Choose a supported feedback category')
     if not payload.subject.strip() or not payload.description.strip():
         raise HTTPException(422, 'Enter a subject and describe what happened')
@@ -1167,8 +1205,10 @@ def submit_feedback(payload: FeedbackPayload, request: Request) -> dict:
         try:
             sync_installation_to_developer_console(company, branch, info)
             data_root = Path(os.getenv('YENKASA_DATA_DIR', 'data'))
-            client = TelemetryClient(TelemetryConfig(api_base_url=(settings.yenkasa_telemetry_api_url or os.getenv('YENKASA_TELEMETRY_API_URL', '')).strip(), application_key='yenkasa-builders-stock', application_version=info.application_version, queue_path=data_root / 'telemetry-outbox.sqlite'))
+            client = telemetry_feedback_client(info)
             event_id = client.submit_feedback(FeedbackEvent(title=payload.subject.strip(), description=payload.description.strip(), category=payload.category, severity=payload.severity, company_id=str(company.id), branch_id=branch.id, reporting_user_id=actor.id, reporting_user_name=actor.full_name, reporting_user_role=actor.role, installation_id=installation_id, application_module=payload.module.strip() or None, application_version=info.application_version, device_metadata=info.telemetry_record(str(company.id), branch.id)))
+            if payload.attachmentData:
+                client.upload_feedback_attachment(FeedbackAttachment(report_id=event_id, file_name=payload.attachmentName, content_type=payload.attachmentType, data=__import__('base64').b64decode(payload.attachmentData)))
             sent = client.flush_pending_events()
             return {'queued': True, 'sent': sent > 0, 'eventId': event_id, 'message': 'Feedback sent to the Yenkasa development team.' if sent else 'Feedback saved locally. It will be sent automatically when the connection is available.'}
         except Exception as error:

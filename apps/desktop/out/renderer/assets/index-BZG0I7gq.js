@@ -7741,6 +7741,22 @@ const Palette = createLucideIcon("Palette", [
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
+const Paperclip = createLucideIcon("Paperclip", [
+  ["path", { d: "M13.234 20.252 21 12.3", key: "1cbrk9" }],
+  [
+    "path",
+    {
+      d: "m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0l-8.415 8.585a6 6 0 1 0 8.486 8.486",
+      key: "1pkts6"
+    }
+  ]
+]);
+/**
+ * @license lucide-react v0.468.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
 const PenLine = createLucideIcon("PenLine", [
   ["path", { d: "M12 20h9", key: "t2du7b" }],
   [
@@ -8165,6 +8181,12 @@ const deviceApi = {
   })
 };
 const feedbackApi = {
+  list: (session) => request("/api/feedback", { headers: { "X-User-Id": session.userId, "X-Branch-Id": session.branchId } }),
+  reply: (payload, session) => request("/api/feedback/reply", {
+    method: "POST",
+    headers: { "X-User-Id": session.userId, "X-Branch-Id": session.branchId },
+    body: JSON.stringify(payload)
+  }),
   submit: (payload, session) => request("/api/feedback", {
     method: "POST",
     headers: { "X-User-Id": session.userId, "X-Branch-Id": session.branchId },
@@ -16568,12 +16590,61 @@ function TransactionDetailsModal({ details, onClose, onPrint, onExport }) {
     ] })
   ] }) });
 }
+const statuses = ["ALL", "NEW", "OPEN", "IN_PROGRESS", "AWAITING_INFORMATION", "RESOLVED", "CLOSED"];
+const statusLabel = (value) => value.replaceAll("_", " ");
+const readFile = (file) => new Promise((resolve, reject) => {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return reject(new Error("Choose a PNG, JPEG or WebP image."));
+  if (file.size > 5 * 1024 * 1024) return reject(new Error("Attachments must be 5 MB or smaller."));
+  const reader = new FileReader();
+  reader.onload = () => resolve({ name: file.name, type: file.type, size: file.size, data: String(reader.result).split(",")[1] || "", preview: URL.createObjectURL(file) });
+  reader.onerror = () => reject(new Error("The attachment could not be read."));
+  reader.readAsDataURL(file);
+});
 function FeedbackPage({ session }) {
-  const [form, setForm] = reactExports.useState({ category: "GENERAL_FEEDBACK", subject: "", description: "", severity: "LOW", module: "" });
+  const emptyForm2 = { category: "GENERAL_FEEDBACK", subject: "", description: "", severity: "LOW", module: "" };
+  const [form, setForm] = reactExports.useState(emptyForm2);
+  const [reports, setReports] = reactExports.useState([]);
+  const [statusFilter, setStatusFilter] = reactExports.useState("ALL");
+  const [selected, setSelected] = reactExports.useState(null);
+  const [reply, setReply] = reactExports.useState("");
+  const [attachment, setAttachment] = reactExports.useState(null);
   const [message, setMessage] = reactExports.useState("");
   const [error, setError] = reactExports.useState("");
+  const [loading, setLoading] = reactExports.useState(true);
   const [saving, setSaving] = reactExports.useState(false);
+  const fileInput = reactExports.useRef(null);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const load = async () => {
+    setLoading(true);
+    try {
+      const result = await feedbackApi.list(session);
+      setReports(result.reports || []);
+      if (result.message) setMessage(result.message);
+    } catch {
+      setError("Feedback history is temporarily unavailable. Your saved reports remain safe.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  reactExports.useEffect(() => {
+    void load();
+  }, [session.userId]);
+  const visibleReports = reactExports.useMemo(() => statusFilter === "ALL" ? reports : reports.filter((report) => report.status === statusFilter), [reports, statusFilter]);
+  const chooseFile = async (file) => {
+    if (!file) return;
+    try {
+      setAttachment(await readFile(file));
+      setError("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The attachment could not be used.");
+    }
+  };
+  const clearForm = () => {
+    setForm(emptyForm2);
+    setAttachment(null);
+    setError("");
+    setMessage("");
+  };
   const submit = async () => {
     setError("");
     setMessage("");
@@ -16583,41 +16654,66 @@ function FeedbackPage({ session }) {
     }
     setSaving(true);
     try {
-      const result = await feedbackApi.submit({ ...form, branchId: session.branchId }, session);
+      const result = await feedbackApi.submit({ ...form, branchId: session.branchId, attachmentName: attachment?.name, attachmentType: attachment?.type, attachmentData: attachment?.data }, session);
       setMessage(result.message);
-      setForm((current) => ({ ...current, subject: "", description: "" }));
+      clearForm();
+      await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "We could not save your feedback.");
     } finally {
       setSaving(false);
     }
   };
+  const sendReply = async () => {
+    if (!selected || !reply.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await feedbackApi.reply({ branchId: session.branchId, reportId: selected.id, message: reply.trim() }, session);
+      setMessage(result.message);
+      setReply("");
+      await load();
+      const refreshed = await feedbackApi.list(session);
+      setSelected(refreshed.reports.find((report) => report.id === selected.id) || selected);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Your reply could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "page-content feedback-page", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-title", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "eyebrow", children: "Help & Support" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { children: "Feedback & Support" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Report bugs, request features or send feedback to the Yenkasa development team." })
-    ] }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page-title", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "eyebrow", children: "Help & Support" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { children: "Feedback & Support" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Report bugs, request features or get help from the Yenkasa development team." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "secondary-button", type: "button", onClick: () => void load(), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 16 }),
+        " Refresh"
+      ] })
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "content-grid", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "card", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(MessageSquare, { size: 20 }),
           " Submit Feedback"
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "hint", children: "Your company, branch, account role, application version and device identity are attached automatically. Do not include passwords or payment information." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "hint", children: "Company, branch, signed-in user, device and application details are included automatically. Never include passwords or payment information." }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "form-grid", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
             "Category",
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: form.category, onChange: (e) => update("category", e.target.value), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: form.category, onChange: (event) => update("category", event.target.value), children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "BUG", children: "Bug report" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "FEATURE_REQUEST", children: "Feature request" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "GENERAL_FEEDBACK", children: "General feedback" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "PERFORMANCE", children: "Performance issue" })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "PERFORMANCE", children: "Performance issue" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "SYSTEM_ERROR", children: "System error" })
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
             "Priority",
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: form.severity, onChange: (e) => update("severity", e.target.value), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: form.severity, onChange: (event) => update("severity", event.target.value), children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "LOW", children: "Low" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "MEDIUM", children: "Medium" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "HIGH", children: "High" }),
@@ -16626,34 +16722,100 @@ function FeedbackPage({ session }) {
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
             "Current module",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: form.module, onChange: (e) => update("module", e.target.value), placeholder: "e.g. Cashier & Payments" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: form.module, onChange: (event) => update("module", event.target.value), placeholder: "e.g. Cashier & Payments" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
             "Subject",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: form.subject, onChange: (e) => update("subject", e.target.value), placeholder: "What do you need help with?" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: form.subject, onChange: (event) => update("subject", event.target.value), placeholder: "What do you need help with?" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "wide", children: [
             "Description",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { value: form.description, onChange: (e) => update("description", e.target.value), placeholder: "Tell us what happened, what you expected and how we can reproduce it." })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { maxLength: 2e3, value: form.description, onChange: (event) => update("description", event.target.value), placeholder: "Tell us what happened, what you expected and how to reproduce it." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("small", { children: [
+              form.description.length,
+              "/2,000"
+            ] })
           ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "feedback-attachment", onDragOver: (event) => event.preventDefault(), onDrop: (event) => {
+          event.preventDefault();
+          void chooseFile(event.dataTransfer.files[0]);
+        }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Paperclip, { size: 17 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: attachment ? `${attachment.name} (${Math.ceil(attachment.size / 1024)} KB)` : "Attach an optional screenshot (PNG, JPEG or WebP, max 5 MB)" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "link-button", onClick: () => fileInput.current?.click(), children: attachment ? "Replace" : "Browse" }),
+          attachment && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "icon-button", onClick: () => setAttachment(null), "aria-label": "Remove attachment", children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 15 }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: fileInput, hidden: true, type: "file", accept: "image/png,image/jpeg,image/webp", onChange: (event) => void chooseFile(event.target.files?.[0]) }),
+          attachment && /* @__PURE__ */ jsxRuntimeExports.jsx("img", { src: attachment.preview, alt: "Selected attachment preview" })
         ] }),
         error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "form-error", children: error }),
         message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "saved", children: message }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "primary-button", type: "button", disabled: saving, onClick: () => void submit(), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 16 }),
-          saving ? "Sending…" : "Send Feedback"
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "feedback-actions", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "secondary-button", type: "button", onClick: clearForm, disabled: saving, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { size: 15 }),
+            " Clear form"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "primary-button", type: "button", disabled: saving, onClick: () => void submit(), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 16 }),
+            saving ? "Sending…" : "Submit Feedback"
+          ] })
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "card", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "My Feedback" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "hint", children: "Pending submissions are safely held in the offline telemetry queue and will be synchronized when the connection returns." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "feedback-notice", children: [
-          "Offline-ready",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: "Your report is not lost if the internet is unavailable." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "feedback-list-header", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "My Feedback" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "hint", children: "Only reports submitted by your account are shown." })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "feedback-filters", children: statuses.map((status) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: statusFilter === status ? "filter-active" : "", onClick: () => setStatusFilter(status), children: status === "ALL" ? `All (${reports.length})` : statusLabel(status) }, status)) }),
+        loading ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "empty-state", children: "Loading your reports…" }) : visibleReports.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "empty-state", children: "No feedback reports yet." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "feedback-report-list", children: visibleReports.map((report) => /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "feedback-report-row", onClick: () => setSelected(report), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: report.reference }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: report.title }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("small", { children: [
+              statusLabel(report.category),
+              " · ",
+              new Date(report.submittedAt).toLocaleString()
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("em", { children: statusLabel(report.status) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "message-count", children: [
+            report.messages.length,
+            " replies ›"
+          ] })
+        ] }, report.id)) })
+      ] })
+    ] }),
+    selected && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "feedback-conversation", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "feedback-conversation-panel", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "feedback-conversation-header", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: selected.reference }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: selected.title }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+            statusLabel(selected.category),
+            " · ",
+            statusLabel(selected.status)
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "icon-button", onClick: () => setSelected(null), "aria-label": "Close report", children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, {}) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "conversation-description", children: selected.description }),
+      selected.attachments.map((item) => item.signedUrl && /* @__PURE__ */ jsxRuntimeExports.jsxs("a", { href: item.signedUrl, target: "_blank", rel: "noreferrer", children: [
+        "View ",
+        item.fileName
+      ] }, item.id)),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "conversation-messages", children: selected.messages.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "empty-state", children: "No response yet. The development team will reply here." }) : selected.messages.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: item.author_type === "DEVELOPER" ? "message developer" : "message", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: item.author_name || (item.author_type === "DEVELOPER" ? "Yenkasa development team" : "You") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: item.message }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: new Date(item.created_at).toLocaleString() })
+      ] }, item.id)) }),
+      selected.status !== "CLOSED" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "conversation-reply", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { value: reply, onChange: (event) => setReply(event.target.value), placeholder: "Add information or reply to the development team…" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "primary-button", type: "button", disabled: saving || !reply.trim(), onClick: () => void sendReply(), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 15 }),
+          " Send Reply"
         ] })
       ] })
-    ] })
+    ] }) })
   ] });
 }
 const blank = { name: "", phone: "", email: "", address: "", customerType: "Retail", creditLimit: "0", active: true };

@@ -50,6 +50,24 @@ export interface DeviceInformation {
   application_version: string;
 }
 
+export interface FeedbackReport {
+  id: string;
+  reference: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  status: string;
+  submittedAt: string;
+  updatedAt?: string;
+  resolutionSummary?: string | null;
+  fixedVersion?: string | null;
+  workaround?: string | null;
+  applicationVersion?: string | null;
+  messages: Array<{ id: string; author_type: string; author_name?: string; message: string; created_at: string }>;
+  attachments: Array<{ id: string; fileName: string; contentType: string; fileSize: number; signedUrl?: string | null; createdAt: string }>;
+}
+
 export const LOCAL_API_URL =
   window.desktopBridge?.apiBaseUrl ?? import.meta.env.VITE_LOCAL_API_URL ?? 'http://127.0.0.1:8765';
 
@@ -185,7 +203,11 @@ export const deviceApi = {
 };
 
 export const feedbackApi = {
-  submit: (payload: { branchId: string; category: string; subject: string; description: string; severity: string; module: string }, session: AuthSession) =>
+  list: (session: AuthSession) => request<{ reports: FeedbackReport[]; stale?: boolean; message?: string }>('/api/feedback', { headers: { 'X-User-Id': session.userId, 'X-Branch-Id': session.branchId } }),
+  reply: (payload: { branchId: string; reportId: string; message: string }, session: AuthSession) => request<{ queued: boolean; sent: boolean; message: string }>('/api/feedback/reply', {
+    method: 'POST', headers: { 'X-User-Id': session.userId, 'X-Branch-Id': session.branchId }, body: JSON.stringify(payload),
+  }),
+  submit: (payload: { branchId: string; category: string; subject: string; description: string; severity: string; module: string; attachmentName?: string; attachmentType?: string; attachmentData?: string }, session: AuthSession) =>
     request<{ queued: boolean; sent: boolean; eventId: string; message: string }>('/api/feedback', {
       method: 'POST',
       headers: { 'X-User-Id': session.userId, 'X-Branch-Id': session.branchId },
