@@ -787,7 +787,14 @@ def save_company(payload: CompanyPayload, request: Request) -> dict:
         if company is None: company = Company(); session.add(company)
         company.registered_name = payload.registeredName.strip(); company.trading_name = payload.tradingName.strip(); company.category = payload.category; company.email = str(payload.email); company.phone = payload.phone; company.country = payload.country; company.address = payload.address; company.currency = payload.currency; company.timezone = payload.timezone; company.brand_color = payload.brandColor
         company.tagline = payload.tagline; company.logo_ref = payload.logoRef; company.secondary_color = payload.secondaryColor; company.accent_color = payload.accentColor; company.show_logo_receipts = payload.showLogoReceipts; company.show_logo_invoices = payload.showLogoInvoices; company.use_brand_colours = payload.useBrandColours; company.ui_theme = payload.uiTheme; company.ui_font_scale = payload.uiFontScale; company.ui_icon_scale = payload.uiIconScale; company.ui_control_scale = payload.uiControlScale; company.document_templates_json = json.dumps(payload.documentTemplates)
-        session.commit(); session.refresh(company); return to_payload(company)
+        installation_id = get_installation_id(session)
+        session.commit(); session.refresh(company)
+        try:
+            info = detect_device_information(settings.yenkasa_app_version, installation_id)
+            sync_installation_to_developer_console(company, None, info)
+        except Exception as error:
+            print(f'[telemetry] company registration deferred: {type(error).__name__}')
+        return to_payload(company)
 
 @app.get('/api/owner')
 def get_owner(request: Request) -> Optional[dict]:
@@ -1079,7 +1086,7 @@ def get_installation_id(session: Session) -> str:
         session.flush()
     return identity.installation_id
 
-def sync_installation_to_developer_console(company: Company, branch: Branch, info) -> None:
+def sync_installation_to_developer_console(company: Company, branch: Optional[Branch], info) -> None:
     """Enroll and heartbeat this approved installation when telemetry is configured.
 
     Telemetry is deliberately best-effort: customer operations remain available
@@ -1090,20 +1097,23 @@ def sync_installation_to_developer_console(company: Company, branch: Branch, inf
         return
     api_url = (settings.yenkasa_telemetry_api_url or os.getenv('YENKASA_TELEMETRY_API_URL', '')).strip()
     enrollment_token = (settings.yenkasa_telemetry_enrollment_token or os.getenv('YENKASA_TELEMETRY_ENROLLMENT_TOKEN', '')).strip()
-    if not api_url or not enrollment_token:
+    if not api_url:
         return
     data_root = Path(os.getenv('YENKASA_DATA_DIR', 'data'))
     client = TelemetryClient(TelemetryConfig(api_base_url=api_url, application_key='yenkasa-builders-stock', application_version=info.application_version, queue_path=data_root / 'telemetry-outbox.sqlite', enrollment_token=enrollment_token))
     company_identity = CompanyIdentity(source_company_id=str(company.id), company_name=company.trading_name or company.registered_name, country=company.country, industry=company.category, contact_email=company.email)
-    branch_identity = BranchIdentity(source_branch_id=branch.id, branch_code=branch.code, branch_name=branch.name, location=branch.location)
+    branch_identity = BranchIdentity(source_branch_id=branch.id, branch_code=branch.code, branch_name=branch.name, location=branch.location) if branch else None
     platform_name = 'macos' if info.operating_system.lower() in {'darwin', 'macos'} else 'windows' if info.operating_system.lower().startswith('win') else info.operating_system.lower()
-    installation = TelemetryInstallationIdentity(installation_id=info.installation_id, platform=platform_name, platform_version=info.operating_system_version, company_id=str(company.id), branch_id=branch.id, hostname=info.hostname, operating_system=info.operating_system, operating_system_version=info.operating_system_version, architecture=info.architecture, activation_status='ACTIVE')
+    installation = TelemetryInstallationIdentity(installation_id=info.installation_id, platform=platform_name, platform_version=info.operating_system_version, company_id=str(company.id), branch_id=branch.id if branch else None, hostname=info.hostname, operating_system=info.operating_system, operating_system_version=info.operating_system_version, architecture=info.architecture, activation_status='ACTIVE')
     if not client.installation_key:
+        if not enrollment_token:
+            return
         client.enroll(company_identity, branch_identity, installation)
     # Keep the central registry current after enrollment. These events are
     # authenticated by the installation credential issued during enrollment.
     client.update_company(company_identity)
-    client.update_branch(branch_identity)
+    if branch_identity:
+        client.update_branch(branch_identity)
     client.send_heartbeat(installation)
     client.flush_pending_events()
 
