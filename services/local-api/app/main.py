@@ -787,13 +787,9 @@ def save_company(payload: CompanyPayload, request: Request) -> dict:
         if company is None: company = Company(); session.add(company)
         company.registered_name = payload.registeredName.strip(); company.trading_name = payload.tradingName.strip(); company.category = payload.category; company.email = str(payload.email); company.phone = payload.phone; company.country = payload.country; company.address = payload.address; company.currency = payload.currency; company.timezone = payload.timezone; company.brand_color = payload.brandColor
         company.tagline = payload.tagline; company.logo_ref = payload.logoRef; company.secondary_color = payload.secondaryColor; company.accent_color = payload.accentColor; company.show_logo_receipts = payload.showLogoReceipts; company.show_logo_invoices = payload.showLogoInvoices; company.use_brand_colours = payload.useBrandColours; company.ui_theme = payload.uiTheme; company.ui_font_scale = payload.uiFontScale; company.ui_icon_scale = payload.uiIconScale; company.ui_control_scale = payload.uiControlScale; company.document_templates_json = json.dumps(payload.documentTemplates)
-        installation_id = get_installation_id(session)
+        # BuildersStock setup is not complete until its first branch exists.
+        # Branch creation performs the central registration hand-off.
         session.commit(); session.refresh(company)
-        try:
-            info = detect_device_information(settings.yenkasa_app_version, installation_id)
-            sync_installation_to_developer_console(company, None, info)
-        except Exception as error:
-            print(f'[telemetry] company registration deferred: {type(error).__name__}')
         return to_payload(company)
 
 @app.get('/api/owner')
@@ -1117,6 +1113,26 @@ def sync_installation_to_developer_console(company: Company, branch: Optional[Br
     client.send_heartbeat(installation)
     client.flush_pending_events()
 
+def sync_branch_to_developer_console(company: Company, branch: Branch, info) -> None:
+    """Register a branch without reassigning the current HQ installation."""
+    if os.getenv('PYTEST_CURRENT_TEST'):
+        return
+    api_url = (settings.yenkasa_telemetry_api_url or os.getenv('YENKASA_TELEMETRY_API_URL', '')).strip()
+    enrollment_token = (settings.yenkasa_telemetry_enrollment_token or os.getenv('YENKASA_TELEMETRY_ENROLLMENT_TOKEN', '')).strip()
+    if not api_url:
+        return
+    data_root = Path(os.getenv('YENKASA_DATA_DIR', 'data'))
+    client = TelemetryClient(TelemetryConfig(api_base_url=api_url, application_key='yenkasa-builders-stock', application_version=info.application_version, queue_path=data_root / 'telemetry-outbox.sqlite', enrollment_token=enrollment_token))
+    company_identity = CompanyIdentity(source_company_id=str(company.id), company_name=company.trading_name or company.registered_name, country=company.country, industry=company.category, contact_email=company.email)
+    if not client.installation_key:
+        if not enrollment_token:
+            return
+        installation = TelemetryInstallationIdentity(installation_id=info.installation_id, platform='macos' if info.operating_system.lower() in {'darwin', 'macos'} else 'windows' if info.operating_system.lower().startswith('win') else info.operating_system.lower(), platform_version=info.operating_system_version, company_id=str(company.id), hostname=info.hostname, operating_system=info.operating_system, operating_system_version=info.operating_system_version, architecture=info.architecture, activation_status='ACTIVE')
+        client.enroll(company_identity, None, installation)
+    client.update_company(company_identity)
+    client.update_branch(BranchIdentity(source_branch_id=branch.id, branch_code=branch.code, branch_name=branch.name, location=branch.location))
+    client.flush_pending_events()
+
 @app.get('/api/device-information')
 def device_information(request: Request) -> dict:
     require_hq(request)
@@ -1253,7 +1269,15 @@ def create_branch(payload: BranchPayload, request: Request) -> dict:
             session.add(AuditLog(id=str(uuid4()), company_id=1, branch_id=branch_id, actor_user_id='HQ_OWNER', action='branch_manager_created', target_user_id=manager_user.id, created_at=now_iso()))
         if payload.activateDevice and payload.deviceName.strip():
             session.add(DeviceActivation(id=str(uuid4()), company_id=1, branch_id=branch_id, device_name=payload.deviceName.strip(), active=True, created_at=now_iso()))
-        session.commit(); session.refresh(branch); return to_branch_payload(branch)
+        session.commit(); session.refresh(branch)
+        try:
+            company = session.get(Company, 1)
+            info = detect_device_information(settings.yenkasa_app_version, get_installation_id(session))
+            if company:
+                sync_branch_to_developer_console(company, branch, info)
+        except Exception as error:
+            print(f'[telemetry] branch registration deferred: {type(error).__name__}')
+        return to_branch_payload(branch)
 
 @app.patch('/api/branches/{branch_id}')
 def update_branch(branch_id: str, payload: BranchUpdatePayload, request: Request) -> dict:
@@ -1300,7 +1324,15 @@ def update_branch(branch_id: str, payload: BranchUpdatePayload, request: Request
             if credentials_changed:
                 session.add(AuditLog(id=str(uuid4()), company_id=1, branch_id=branch.id, actor_user_id='HQ_OWNER', action='branch_manager_credentials_updated', target_user_id=manager.id, created_at=now_iso()))
         session.add(AuditLog(id=str(uuid4()), company_id=1, branch_id=branch.id, actor_user_id='HQ_OWNER', action='branch_updated', target_user_id=branch.id, created_at=now_iso()))
-        session.commit(); session.refresh(branch); return to_branch_payload(branch)
+        session.commit(); session.refresh(branch)
+        try:
+            company = session.get(Company, 1)
+            info = detect_device_information(settings.yenkasa_app_version, get_installation_id(session))
+            if company:
+                sync_branch_to_developer_console(company, branch, info)
+        except Exception as error:
+            print(f'[telemetry] branch update deferred: {type(error).__name__}')
+        return to_branch_payload(branch)
 
 @app.delete('/api/branches/{branch_id}')
 def delete_branch(branch_id: str, request: Request) -> dict:
